@@ -101,6 +101,22 @@
           </template>
         </CommonInputTransactionAddress>
         <CommonInputTransactionAddress v-else v-model="address" class="mt-6" />
+        <CommonAlert
+          v-if="type === 'withdrawal' && !tokenCustomBridge"
+          class="mt-6"
+          :variant="recipientIsAbstractWallet ? 'error' : 'warning'"
+          :icon="ExclamationTriangleIcon"
+        >
+          <p v-if="recipientIsAbstractWallet">
+            You're connected with Abstract Global Wallet. Enter a {{ destination.label }} address you control as the
+            recipient. Your Abstract Global Wallet address only exists on Abstract, so funds sent to it on
+            {{ destination.label }} can't be recovered.
+          </p>
+          <p v-else>
+            Do not use an Abstract Global Wallet (AGW) address as the recipient. AGW addresses only exist on Abstract,
+            so funds sent to them on {{ destination.label }} can't be recovered.
+          </p>
+        </CommonAlert>
         <TransactionCustomBridge
           v-if="tokenCustomBridge"
           type="withdraw"
@@ -119,7 +135,7 @@
           <p v-if="!isCustomNode">
             After an approximately
             <a class="underline underline-offset-2" :href="ZKSYNC_WITHDRAWAL_DELAY" target="_blank"
-              >~5+ hour withdrawal delay</a
+              >~24 hour withdrawal delay</a
             >, you will need to manually claim your funds which requires paying another transaction fee on
             {{ eraNetwork.l1Network?.name }}. Alternatively you can use
             <a href="https://docs.abs.xyz/ecosystem/bridges" target="_blank" class="underline underline-offset-2"
@@ -154,11 +170,11 @@
           class="mb-block-padding-1/2 sm:mb-block-gap"
         >
           <p v-if="withdrawalManualFinalizationRequired">
-            You will be able to claim your withdrawal after an approximate 5+ hour withdrawal delay.
+            You will be able to claim your withdrawal after an approximate 24 hour withdrawal delay.
             <a class="underline underline-offset-2" :href="ZKSYNC_WITHDRAWAL_DELAY" target="_blank">Learn more</a>
           </p>
           <p v-else>
-            You will receive funds after an approximate 5+ hour withdrawal delay.
+            You will receive funds after an approximate 24 hour withdrawal delay.
             <a class="underline underline-offset-2" :href="ZKSYNC_WITHDRAWAL_DELAY" target="_blank">Learn more</a>
           </p>
         </CommonAlert>
@@ -215,7 +231,7 @@
             target="_blank"
             class="ml-auto text-right"
           >
-            6+ hours
+            ~24 hours
           </CommonButtonLabel>
           <CommonButtonLabel v-else-if="type === 'transfer'" as="span" class="ml-auto text-right">
             Almost instant
@@ -335,6 +351,7 @@ import { useNativeAllowance } from "@/composables/transaction/useNativeAllowance
 import { useSentryLogger } from "@/composables/useSentryLogger";
 import useFee from "@/composables/zksync/useFee";
 import useTransaction, { isWithdrawalManualFinalizationRequired } from "@/composables/zksync/useTransaction";
+import { ABSTRACT_WALLET_CONNECTOR_ID } from "@/data/abstractWalletConnector";
 import { customBridgeTokens } from "@/data/customBridgeTokens";
 import { isCustomNode } from "@/data/networks";
 import TransferSubmitted from "@/views/transactions/TransferSubmitted.vue";
@@ -468,7 +485,19 @@ const queryAddress = useRouteQuery<string | undefined>("address", undefined, {
   mode: "replace",
 });
 const address = ref((queryAddress.value !== "undefined" && queryAddress.value) || "");
+// Abstract Global Wallet is a smart contract account that only exists on Abstract,
+// so its address must never receive funds on the L1.
+const recipientIsAbstractWallet = computed(() => {
+  if (props.type !== "withdrawal" || account.value.connector?.id !== ABSTRACT_WALLET_CONNECTOR_ID) {
+    return false;
+  }
+  if (!address.value) return true; // Defaults to the connected account
+  return isAddress(address.value) && address.value.toLowerCase() === account.value.address?.toLowerCase();
+});
 const isAddressInputValid = computed(() => {
+  if (recipientIsAbstractWallet.value) {
+    return false;
+  }
   if (address.value) {
     return isAddress(address.value);
   }
