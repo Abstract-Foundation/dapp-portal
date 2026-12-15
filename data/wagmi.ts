@@ -1,9 +1,10 @@
 import { useStorage } from "@vueuse/core";
-import { fallback, http } from "@wagmi/core";
+import { injected, walletConnect } from "@wagmi/connectors";
+import { createConfig, fallback, http } from "@wagmi/core";
 import { type Chain, zksyncSepoliaTestnet } from "@wagmi/core/chains";
-import { defaultWagmiConfig } from "@web3modal/wagmi";
 import { chainConfig, zksync } from "viem/zksync";
 
+import { abstractWalletConnector, isAbstractWalletSupported } from "@/data/abstractWalletConnector";
 import { chainList, defaultNetwork, type ZkSyncNetwork } from "@/data/networks";
 import { getPrividiumTransport } from "@/data/prividium";
 
@@ -125,12 +126,19 @@ const chainTransports = (config: ZkSyncNetwork, chain: Chain, isL1: boolean) => 
 };
 
 const chains = getAllChains();
-export const wagmiConfig = defaultWagmiConfig({
-  chains: chains.map((e) => e.chain) as unknown as readonly [Chain, ...Chain[]],
-  transports: Object.fromEntries(
-    chains.map(({ config, chain, isL1 }) => [chain.id, chainTransports(config, chain, isL1)])
-  ),
-  projectId: portalRuntimeConfig.walletConnectProjectId,
-  metadata,
-  enableCoinbase: false,
+// Same connectors Web3Modal's `defaultWagmiConfig` builds (WalletConnect, injected, EIP-6963 discovery),
+// plus Abstract Global Wallet. `defaultWagmiConfig` overwrites any custom connectors, so it isn't used here.
+const wagmiChains = chains.map((e) => e.chain) as unknown as readonly [Chain, ...Chain[]];
+const transports = Object.fromEntries(
+  chains.map(({ config, chain, isL1 }) => [chain.id, chainTransports(config, chain, isL1)])
+);
+export const wagmiConfig = createConfig({
+  chains: wagmiChains,
+  transports,
+  multiInjectedProviderDiscovery: true,
+  connectors: [
+    ...(isAbstractWalletSupported(wagmiChains) ? [abstractWalletConnector({ transports })] : []),
+    walletConnect({ projectId: portalRuntimeConfig.walletConnectProjectId, metadata, showQrModal: false }),
+    injected({ shimDisconnect: true }),
+  ],
 });
