@@ -11,6 +11,9 @@ const AGW_ICON_URL = "https://abstract-assets.abs.xyz/icons/light.png";
 
 export const ABSTRACT_WALLET_CONNECTOR_ID = "xyz.abs.privy";
 
+// AGW only exists on Abstract networks, so the connector is only useful when one is configured.
+export const isAbstractWalletSupported = (chains: readonly Chain[]) => chains.some((chain) => !!validChains[chain.id]);
+
 // The installed wagmi version doesn't hand transports to connectors, so they are passed in directly.
 export const abstractWalletConnector = (options: { transports?: Record<number, Transport> } = {}): CreateConnectorFn =>
   createConnector((params) => {

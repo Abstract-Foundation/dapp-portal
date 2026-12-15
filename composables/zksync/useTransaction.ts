@@ -1,10 +1,18 @@
 import { useMemoize } from "@vueuse/core";
-import { getWalletClient, getPublicClient, prepareTransactionRequest, custom } from "@wagmi/core";
+import {
+  getAccount,
+  getWalletClient,
+  getPublicClient,
+  prepareTransactionRequest,
+  sendTransaction,
+  custom,
+} from "@wagmi/core";
 import { ethers, type BigNumberish, type ContractTransaction } from "ethers";
 import { createWalletClient, type Hash } from "viem";
 import { eip712WalletActions } from "viem/zksync";
 import { EIP712_TX_TYPE } from "zksync-ethers/build/utils";
 
+import { ABSTRACT_WALLET_CONNECTOR_ID } from "@/data/abstractWalletConnector";
 import { isCustomNode } from "@/data/networks";
 import { wagmiConfig } from "~/data/wagmi";
 
@@ -89,6 +97,23 @@ export default (getSigner: () => Promise<Signer | undefined>, getProvider: () =>
 
       const provider = await getProvider();
 
+      // Abstract Global Wallet is a smart account: zksync-ethers' Signer would sign a raw EIP-712
+      // transaction with typed data, which AGW answers with a message signature the account can't
+      // validate as a transaction. AGW only builds account transactions through eth_sendTransaction.
+      const isAbstractWallet = getAccount(wagmiConfig).connector?.id === ABSTRACT_WALLET_CONNECTOR_ID;
+      const send = async (txRequest: ethers.TransactionRequest) => {
+        if (!isAbstractWallet) {
+          return await signer.sendTransaction(txRequest);
+        }
+        const hash = await sendTransaction(wagmiConfig, {
+          chainId: selectedNetwork.value.id,
+          to: (await ethers.resolveAddress(txRequest.to!)) as Hash,
+          data: (txRequest.data ?? "0x") as Hash,
+          value: BigInt(txRequest.value ?? 0),
+        });
+        return { hash };
+      };
+
       const getRequiredBridgeAddress = async () => {
         if (transaction.bridgeAddress) return transaction.bridgeAddress;
         if (transaction.tokenAddress === L2_BASE_TOKEN_ADDRESS) return undefined;
@@ -115,7 +140,7 @@ export default (getSigner: () => Promise<Signer | undefined>, getProvider: () =>
           },
         });
 
-        const txResponse = await signer.sendTransaction(txRequest);
+        const txResponse = await send(txRequest);
 
         transactionHash.value = txResponse.hash;
         status.value = "done";
@@ -180,7 +205,7 @@ export default (getSigner: () => Promise<Signer | undefined>, getProvider: () =>
         status.value = "done";
         return txResponse;
       } else {
-        const txResponse = await signer.sendTransaction(txRequest);
+        const txResponse = await send(txRequest);
         transactionHash.value = txResponse.hash;
         status.value = "done";
         return txResponse;
